@@ -6,6 +6,7 @@ Python SDK. Endpoints exposed:
 * magi-2-text-to-video
 * magi-2-image-to-video
 * magi-2-reference-to-video (image, video and audio references)
+* magi-2-spicy-text-to-video, -image-to-video and -reference-to-video
 
 Endpoint IDs can be overridden with MAGI2_T2V_ENDPOINT, MAGI2_I2V_ENDPOINT
 and MAGI2_REF_ENDPOINT.
@@ -32,6 +33,7 @@ VIDEO_EXTS = (".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v")
 AUDIO_EXTS = (".mp3", ".wav", ".m4a", ".aac", ".ogg", ".flac", ".opus")
 
 _NONE_CHOICE = "(none)"
+_RESOLUTIONS = ["1080p", "720p", "540p"]
 _ASPECT_RATIOS = ["16:9", "9:16", "1:1", "4:3", "3:4", "21:9"]
 
 
@@ -336,6 +338,9 @@ _ENDPOINTS = {
     "t2v": os.getenv("MAGI2_T2V_ENDPOINT", "magi-2-text-to-video"),
     "i2v": os.getenv("MAGI2_I2V_ENDPOINT", "magi-2-image-to-video"),
     "ref": os.getenv("MAGI2_REF_ENDPOINT", "magi-2-reference-to-video"),
+    "spicy_t2v": os.getenv("MAGI2_SPICY_T2V_ENDPOINT", "magi-2-spicy-text-to-video"),
+    "spicy_i2v": os.getenv("MAGI2_SPICY_I2V_ENDPOINT", "magi-2-spicy-image-to-video"),
+    "spicy_ref": os.getenv("MAGI2_SPICY_REF_ENDPOINT", "magi-2-spicy-reference-to-video"),
 }
 
 
@@ -344,16 +349,23 @@ def _generation_options(
     duration,
     generate_audio,
     seed,
+    resolution="1080p",
 ):
-    """Build the shared Magi generation options (1080p output, 4-30 s clips)."""
+    """Build the shared Magi generation options (540p-1080p output, 4-30 s clips)."""
     payload = {
         "aspect_ratio": aspect_ratio,
         "duration": int(duration),
         "generate_audio": bool(generate_audio),
+        "resolution": resolution,
     }
     if seed is not None and int(seed) >= 0:
         payload["seed"] = int(seed)
     return payload
+
+
+def _resolution_input():
+    # Listed as an optional input so widget order in saved workflows is unchanged.
+    return (_RESOLUTIONS, {"default": "1080p"})
 
 
 def _generation_inputs():
@@ -366,6 +378,8 @@ def _generation_inputs():
 
 
 class _Magi2GenerationNode:
+    PREFIX = ""
+
     def _complete(self, api_key, endpoint, payload, label):
         print(f"[{label}] Submitting to {endpoint}...")
         request_id = _submit(api_key, endpoint, payload)
@@ -417,6 +431,7 @@ class Magi2TextToVideo(_Magi2GenerationNode):
             "required": required,
             "optional": {
                 "api_key": ("STRING", {"multiline": False, "default": ""}),
+                "resolution": _resolution_input(),
             },
         }
 
@@ -433,6 +448,7 @@ class Magi2TextToVideo(_Magi2GenerationNode):
         generate_audio,
         seed,
         api_key="",
+        resolution="1080p",
     ):
         payload = {
             "prompt": (prompt or "").strip(),
@@ -441,11 +457,12 @@ class Magi2TextToVideo(_Magi2GenerationNode):
                 duration,
                 generate_audio,
                 seed,
+                resolution,
             ),
         }
         return self._complete(
             _load_api_key(api_key),
-            _ENDPOINTS["t2v"],
+            _ENDPOINTS[self.PREFIX + "t2v"],
             payload,
             "Magi 2 T2V",
         )
@@ -469,6 +486,7 @@ class Magi2ImageToVideo(_Magi2GenerationNode):
             "optional": {
                 "api_key": ("STRING", {"multiline": False, "default": ""}),
                 "image": ("IMAGE",),
+                "resolution": _resolution_input(),
             },
         }
 
@@ -486,6 +504,7 @@ class Magi2ImageToVideo(_Magi2GenerationNode):
         seed,
         api_key="",
         image=None,
+        resolution="1080p",
     ):
         if image is None:
             raise ValueError("Connect one IMAGE to the Magi 2 Image-to-Video node.")
@@ -499,11 +518,12 @@ class Magi2ImageToVideo(_Magi2GenerationNode):
                 duration,
                 generate_audio,
                 seed,
+                resolution,
             ),
         }
         return self._complete(
             key,
-            _ENDPOINTS["i2v"],
+            _ENDPOINTS[self.PREFIX + "i2v"],
             payload,
             "Magi 2 I2V",
         )
@@ -526,6 +546,7 @@ class Magi2ReferenceToVideo(_Magi2GenerationNode):
         required.update(_generation_inputs())
         optional = {
             "api_key": ("STRING", {"multiline": False, "default": ""}),
+            "resolution": _resolution_input(),
         }
         for index in range(1, 11):
             optional[f"image_{index}"] = ("IMAGE",)
@@ -568,6 +589,7 @@ class Magi2ReferenceToVideo(_Magi2GenerationNode):
         generate_audio,
         seed,
         api_key="",
+        resolution="1080p",
         **kwargs,
     ):
         key = _load_api_key(api_key)
@@ -604,6 +626,7 @@ class Magi2ReferenceToVideo(_Magi2GenerationNode):
                 duration,
                 generate_audio,
                 seed,
+                resolution,
             ),
         }
         if images_list:
@@ -620,11 +643,23 @@ class Magi2ReferenceToVideo(_Magi2GenerationNode):
         )
         return self._complete(
             key,
-            _ENDPOINTS["ref"],
+            _ENDPOINTS[self.PREFIX + "ref"],
             payload,
             "Magi 2 Reference",
         )
 
+
+
+class Magi2SpicyTextToVideo(Magi2TextToVideo):
+    PREFIX = "spicy_"
+
+
+class Magi2SpicyImageToVideo(Magi2ImageToVideo):
+    PREFIX = "spicy_"
+
+
+class Magi2SpicyReferenceToVideo(Magi2ReferenceToVideo):
+    PREFIX = "spicy_"
 
 
 NODE_CLASS_MAPPINGS = {
@@ -632,6 +667,9 @@ NODE_CLASS_MAPPINGS = {
     "Magi2TextToVideo": Magi2TextToVideo,
     "Magi2ImageToVideo": Magi2ImageToVideo,
     "Magi2ReferenceToVideo": Magi2ReferenceToVideo,
+    "Magi2SpicyTextToVideo": Magi2SpicyTextToVideo,
+    "Magi2SpicyImageToVideo": Magi2SpicyImageToVideo,
+    "Magi2SpicyReferenceToVideo": Magi2SpicyReferenceToVideo,
 }
 
 NODE_DISPLAY_NAME_MAPPINGS = {
@@ -639,4 +677,7 @@ NODE_DISPLAY_NAME_MAPPINGS = {
     "Magi2TextToVideo": "🌱 Magi 2 Text-to-Video",
     "Magi2ImageToVideo": "🌱 Magi 2 Image-to-Video",
     "Magi2ReferenceToVideo": "🌱 Magi 2 Reference-to-Video",
+    "Magi2SpicyTextToVideo": "🌶️ Magi 2 Spicy Text-to-Video",
+    "Magi2SpicyImageToVideo": "🌶️ Magi 2 Spicy Image-to-Video",
+    "Magi2SpicyReferenceToVideo": "🌶️ Magi 2 Spicy Reference-to-Video",
 }
